@@ -70,6 +70,9 @@ export const DEFAULTS: BrokerOptions = {
 
 const OFFSETS_TOPIC = "__consumer_offsets";
 const NO_AUTH_OPS = -2147483648;
+// Kafka answers "no data" with an empty record set, never a null one, and
+// librdkafka refuses a null (size -1) one
+const NO_RECORDS: Buffer = Buffer.alloc(0);
 
 type Handler = (body: any, version: number, conn: Conn) => Promise<object | null> | object | null;
 
@@ -497,7 +500,7 @@ export class Broker {
       partitions: t.partitions.map((p: any) => {
         const out = {
           partitionIndex: p.partition, errorCode: ERR.NONE as number, highWatermark: -1, lastStableOffset: -1, logStartOffset: -1,
-          abortedTransactions: null, preferredReadReplica: -1, records: null as Buffer | null,
+          abortedTransactions: null, preferredReadReplica: -1, records: NO_RECORDS,
         };
         const log = this.topics.partition(t.topic, p.partition);
         if (!log) { out.errorCode = ERR.UNKNOWN_TOPIC_OR_PARTITION; failed = true; return out; }
@@ -507,7 +510,7 @@ export class Broker {
           const room = bytes === 0 ? p.partitionMaxBytes : Math.min(p.partitionMaxBytes, budget);
           const r = room > 0 ? log.read(p.fetchOffset, room) : { data: null, highWatermark: log.highWatermark, logStartOffset: log.logStartOffset };
           if (r.data && bytes > 0 && r.data.length > room) r.data = null;
-          out.records = r.data;
+          out.records = r.data ?? NO_RECORDS;
           out.highWatermark = out.lastStableOffset = r.highWatermark;
           out.logStartOffset = r.logStartOffset;
           if (r.data) { bytes += r.data.length; budget -= r.data.length; }

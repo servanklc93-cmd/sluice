@@ -129,6 +129,22 @@ describe("log", () => {
     await log.close();
   });
 
+  it("finds the record, not just the batch, when one batch spans the time", async () => {
+    const log = Log.open(tmpDir());
+    // ten records a second apart in one batch, plain and gzipped, and the
+    // biggest timestamp in the middle
+    const stamps = [0, 1, 2, 3, 4, 5, 9, 6, 7, 8].map((s) => 5000 + s * 1000);
+    for (const gzip of [false, true]) {
+      add(log, buildBatch(stamps.map((timestamp, i) => ({ value: `v${i}`, timestamp })), { gzip }));
+    }
+    await log.flush();
+    expect(log.offsetForTime(9500)).toEqual({ offset: 5, timestamp: 10000 });
+    expect(log.offsetForTime(10001)).toEqual({ offset: 6, timestamp: 14000 });
+    expect(log.offsetForTime(14000)).toEqual({ offset: 6, timestamp: 14000 });
+    expect(log.maxTimestampOffset()).toEqual({ offset: 6, timestamp: 14000 });
+    await log.close();
+  });
+
   it("retention drops whole old segments, never the active one", async () => {
     const log = Log.open(tmpDir(), { segmentBytes: 2048, retentionBytes: 4096, retentionMs: -1 });
     for (let i = 0; i < 100; i++) add(log, batch(2, `q${i}`));

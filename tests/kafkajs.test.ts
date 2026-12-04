@@ -146,7 +146,7 @@ describe("with kafkajs", () => {
     const offsets = await admin.fetchTopicOffsets("a");
     expect(offsets.find((o) => o.partition === 0)).toMatchObject({ low: "0", high: "2" });
     const byTime = await admin.fetchTopicOffsetsByTimestamp("a", t0 - 1000);
-    expect(byTime.find((o) => o.partition === 0)!.offset).toBe("0"); // one batch: it starts at 0
+    expect(byTime.find((o) => o.partition === 0)!.offset).toBe("1"); // the record, though both share a batch
     expect((await admin.listTopics()).sort()).toEqual(["__consumer_offsets", "a"]);
     await admin.deleteTopics({ topics: ["a"] });
     expect(await admin.listTopics()).toEqual(["__consumer_offsets"]);
@@ -215,7 +215,8 @@ describe("protocol edges", () => {
     let t = Date.now();
     const empty = await fetch(400);
     expect(Date.now() - t).toBeGreaterThanOrEqual(380);
-    expect(empty.responses[0].partitions[0].records).toBeNull();
+    // an empty record set, not a null one (librdkafka refuses a null one)
+    expect(empty.responses[0].partitions[0].records).toEqual(Buffer.alloc(0));
 
     t = Date.now();
     const waiting = fetch(3000);

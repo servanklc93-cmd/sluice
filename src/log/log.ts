@@ -20,7 +20,7 @@
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
-import { BatchError, crcOk, HEADER, peekBatch, readHeader, setBaseOffset, type BatchInfo } from "./batch.js";
+import { BatchError, crcOk, HEADER, peekBatch, readHeader, recordsOf, setBaseOffset, type BatchInfo } from "./batch.js";
 
 export interface LogConfig {
   segmentBytes: number;
@@ -396,24 +396,22 @@ export class Log {
       }
       const limit = s === this.hwSegment ? this.hwPosition : s.size;
       for (const b of s.scan(from, limit, false)) {
-        if (b.maxTimestamp >= ts) return { offset: b.baseOffset, timestamp: b.maxTimestamp };
+        if (b.maxTimestamp >= ts) return firstAtOrAfter(s, b, ts);
       }
       if (s === this.hwSegment) break;
     }
     return null;
   }
 
-  // the batch with the highest timestamp (ListOffsets with timestamp -3)
+  // the record with the highest timestamp (ListOffsets with timestamp -3)
   maxTimestampOffset(): { offset: number; timestamp: number } | null {
     let bestSeg: Segment | null = null;
     for (const s of this.segments) if (!bestSeg || s.maxTimestamp > bestSeg.maxTimestamp) bestSeg = s;
     if (!bestSeg || bestSeg.maxTimestamp < 0) return null;
     const limit = bestSeg === this.hwSegment ? this.hwPosition : bestSeg.size;
-    let found: { offset: number; timestamp: number } | null = null;
-    for (const b of bestSeg.scan(0, limit, false)) {
-      if (!found || b.maxTimestamp > found.timestamp) found = { offset: b.baseOffset + b.lastOffsetDelta, timestamp: b.maxTimestamp };
-    }
-    return found;
+    let best: BatchInfo | null = null;
+    for (const b of bestSeg.scan(0, limit, false)) if (!best || b.maxTimestamp > best.maxTimestamp) best = b;
+    return best && firstAtOrAfter(bestSeg, best, best.maxTimestamp);
   }
 
   // Every batch from `from` on, for rebuilding state (producer ids, group offsets).
@@ -503,3 +501,19 @@ function writeNumber(file: string, n: number): void {
 }
 
 export { BatchError };
+
+// The first record of a batch stamped at or after `ts`. A batch stamped with
+// log-append time has one timestamp for all of its records; one we can't
+// open (snappy, lz4, zstd) is answered at batch granularity.
+function firstAtOrAfter(s: Segment, b: BatchInfo, ts: number): { offset: number; timestamp: number } {
+  if ((b.attributes & 0x08) === 0) {
+    try {
+      for (const r of recordsOf(s.readAt(b.start, b.size), { ...b, start: 0 })) {
+        if (r.timestamp >= ts) return { offset: r.offset, timestamp: r.timestamp };
+      }
+    } catch (e) {
+      if (!(e instanceof BatchError)) throw e;
+    }
+  }
+  return { offset: b.baseOffset, timestamp: b.maxTimestamp };
+}
