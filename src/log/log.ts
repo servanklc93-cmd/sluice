@@ -421,6 +421,18 @@ export class Log {
     }
   }
 
+  // Drops whole segments that end before `offset` (never the active one).
+  dropBefore(offset: number): number {
+    let removed = 0;
+    while (this.segments.length > 1 && this.segments[0].nextOffset <= offset && this.hwSegment !== this.segments[0]) {
+      const s = this.segments.shift()!;
+      s.close();
+      for (const ext of ["log", "index"]) fs.rmSync(s.file(ext), { force: true });
+      removed++;
+    }
+    return removed;
+  }
+
   // Retention: whole segments go, oldest first, never the active one.
   enforceRetention(now = Date.now()): number {
     let removed = 0;
