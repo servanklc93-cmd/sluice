@@ -38,6 +38,10 @@ export interface BrokerOptions {
   initialRebalanceDelayMs: number;
   minSessionTimeoutMs: number;
   maxSessionTimeoutMs: number;
+  // a fetch long-poll waits at most this long, whatever maxWaitMs the client asks
+  // for; requests on a connection are answered in order, so one fetch parked for
+  // days would wedge the connection
+  maxFetchWaitMs: number;
   log: (msg: string) => void;
 }
 
@@ -60,6 +64,7 @@ export const DEFAULTS: BrokerOptions = {
   initialRebalanceDelayMs: 3000,
   minSessionTimeoutMs: 6000,
   maxSessionTimeoutMs: 1_800_000,
+  maxFetchWaitMs: 30_000,
   log: () => {},
 };
 
@@ -86,6 +91,7 @@ export class Broker {
   private timers: NodeJS.Timeout[] = [];
   private handlers: Record<number, Handler>;
   private closing = false;
+  private parked = new Set<() => void>(); // fetches waiting for data
 
   constructor(options: Partial<BrokerOptions> = {}) {
     this.opts = { ...DEFAULTS, ...options };
@@ -178,8 +184,11 @@ export class Broker {
     if (this.closing) return;
     this.closing = true;
     for (const t of this.timers) clearInterval(t);
-    await new Promise<void>((r) => (this.server ? this.server.close(() => r()) : r()));
+    // server.close waits for every connection to end, so end them first
+    const stopped = new Promise<void>((r) => (this.server ? this.server.close(() => r()) : r()));
     for (const s of this.sockets) s.destroy();
+    for (const wake of this.parked) wake();
+    await stopped;
     this.groups.shutdown();
     for (const p of this.producers.values()) p.snapshot();
     await this.topics.close();
@@ -456,7 +465,7 @@ export class Broker {
   // ---- fetch ----
 
   private async fetch(b: any, v: number): Promise<object> {
-    const deadline = Date.now() + Math.max(0, b.maxWaitMs);
+    const deadline = Date.now() + Math.min(Math.max(0, b.maxWaitMs), this.opts.maxFetchWaitMs);
     if (v >= 7 && b.sessionId !== 0) {
       // fetch sessions aren't kept, so an incremental fetch has nothing to refer to
       return { throttleTimeMs: 0, errorCode: 70, sessionId: 0, responses: [] };
@@ -469,9 +478,10 @@ export class Broker {
       // long poll: wait until any of these partitions gets new data, or time runs out
       await new Promise<void>((resolve) => {
         const offs: (() => void)[] = [];
-        const done = () => { clearTimeout(timer); offs.forEach((f) => f()); resolve(); };
+        const done = () => { clearTimeout(timer); offs.forEach((f) => f()); this.parked.delete(done); resolve(); };
         const timer = setTimeout(done, deadline - Date.now());
         for (const l of logs) offs.push(l.onAdvance(done));
+        this.parked.add(done);
       });
       if (this.closing) return { throttleTimeMs: 0, errorCode: ERR.NONE, sessionId: 0, responses: [] };
     }

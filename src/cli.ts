@@ -17,6 +17,7 @@ usage: sluice [options]
       --retention-ms <n>    delete segments older than this (default 7 days, -1 = never)
       --retention-bytes <n> keep each partition under this size (default -1 = no limit)
       --rebalance-delay <n> ms to wait for more members when a group forms (default 3000)
+      --max-fetch-wait <n>  longest a fetch long-poll may wait, in ms (default 30000)
   -q, --quiet               no log lines
   -h, --help
 `;
@@ -58,6 +59,7 @@ function parse(argv: string[]): Partial<BrokerOptions> {
       case "--retention-ms": o.retentionMs = int(next(), "--retention-ms", -1); break;
       case "--retention-bytes": o.retentionBytes = int(next(), "--retention-bytes", -1); break;
       case "--rebalance-delay": o.initialRebalanceDelayMs = int(next(), "--rebalance-delay"); break;
+      case "--max-fetch-wait": o.maxFetchWaitMs = int(next(), "--max-fetch-wait"); break;
       case "-q": case "--quiet": o.log = () => {}; break;
       case "-h": case "--help": process.stdout.write(HELP); process.exit(0);
       default: fail(`unknown option ${a} (see --help)`);
