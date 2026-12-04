@@ -312,17 +312,24 @@ export class Log {
     const seg = this.active, pos = seg.size, end = this.logEndOffset;
     const segs = [...this.dirty];
     this.dirty.clear();
-    this.flushing = (async () => {
-      try {
-        for (const s of segs) {
-          await new Promise<void>((res, rej) => fs.fdatasync(s.fd, (e) => (e ? rej(e) : res())));
-        }
-        this.advance(seg, pos, end);
-      } finally {
-        this.flushing = null;
+    const run = (async () => {
+      for (const s of segs) {
+        await new Promise<void>((res, rej) => fs.fdatasync(s.fd, (e) => (e ? rej(e) : res())));
       }
+      this.advance(seg, pos, end);
     })();
-    return this.flushing;
+    // cleared once settled; set first, since `run` may already be done
+    this.flushing = run;
+    const clear = () => { if (this.flushing === run) this.flushing = null; };
+    run.then(clear, clear);
+    return run;
+  }
+
+  // waits for any sync in progress, and the one queued after it
+  private async settle(): Promise<void> {
+    while (this.flushing || this.again) {
+      await (this.again ?? this.flushing)!.catch(() => {});
+    }
   }
 
   private advance(seg: Segment, pos: number, end: number): void {
@@ -456,7 +463,7 @@ export class Log {
     if (this.closed) return;
     if (this.timer) clearInterval(this.timer);
     await this.flush();
-    while (this.flushing || this.again) await (this.again ?? this.flushing);
+    await this.settle();
     this.closed = true;
     for (const s of this.segments) {
       fs.fsyncSync(s.idxFd);
@@ -468,7 +475,7 @@ export class Log {
   // drop the log without the shutdown niceties (deleted topics)
   async destroy(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
-    while (this.flushing || this.again) await (this.again ?? this.flushing)?.catch(() => {});
+    await this.settle();
     this.closed = true;
     for (const s of this.segments) s.close();
     await fsp.rm(this.dir, { recursive: true, force: true });
