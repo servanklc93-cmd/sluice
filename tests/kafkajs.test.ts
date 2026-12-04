@@ -7,12 +7,17 @@ import { RawClient, sleep, startBroker, until } from "./helpers.js";
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
-  while (cleanup.length) await cleanup.pop()!().catch(() => {});
+  // clients first, all at once (each may be waiting out a long poll), then brokers
+  const fns = cleanup.splice(0).reverse();
+  const brokers = fns.filter((f) => (f as any).broker);
+  await Promise.all(fns.filter((f) => !(f as any).broker).map((f) => f().catch(() => {})));
+  for (const f of brokers) await f().catch(() => {});
 });
+const brokerCleanup = (b: Broker) => Object.assign(() => b.close(), { broker: true });
 
 async function setup(opts = {}) {
   const broker = await startBroker(opts);
-  cleanup.push(() => broker.close());
+  cleanup.push(brokerCleanup(broker));
   const kafka = new Kafka({ brokers: [`127.0.0.1:${broker.port}`], logLevel: logLevel.NOTHING, retry: { retries: 3 } });
   return { broker, kafka };
 }
@@ -36,7 +41,7 @@ describe("with kafkajs", () => {
         messages: Array.from({ length: 25 }, (_, k) => ({ key: `user-${k % 9}`, value: `${i * 25 + k}`, headers: { n: String(k) } })),
       });
     }
-    const consumer = await connected(kafka.consumer({ groupId: "readers" }));
+    const consumer = await connected(kafka.consumer({ groupId: "readers", maxWaitTimeInMs: 500 }));
     await consumer.subscribe({ topic: "orders", fromBeginning: true });
     const seen = new Map<string, number[]>();
     let count = 0;
@@ -62,7 +67,7 @@ describe("with kafkajs", () => {
     const values: string[] = [];
     const consumers: Consumer[] = [];
     for (const name of ["a", "b", "c"]) {
-      const c = await connected(kafka.consumer({ groupId: "workers", heartbeatInterval: 300, sessionTimeout: 6000 }));
+      const c = await connected(kafka.consumer({ groupId: "workers", heartbeatInterval: 300, sessionTimeout: 6000, maxWaitTimeInMs: 500 }));
       await c.subscribe({ topic: "jobs", fromBeginning: true });
       got.set(name, new Set());
       await c.run({
@@ -105,7 +110,7 @@ describe("with kafkajs", () => {
     const dir = broker.opts.dataDir, port = broker.port;
     const producer = await connected(kafka.producer());
     await producer.send({ topic: "log", messages: Array.from({ length: 100 }, (_, i) => ({ value: `${i}` })) });
-    let consumer = await connected(kafka.consumer({ groupId: "g" }));
+    let consumer = await connected(kafka.consumer({ groupId: "g", maxWaitTimeInMs: 500 }));
     await consumer.subscribe({ topic: "log", fromBeginning: true });
     let n = 0;
     await consumer.run({ eachMessage: async () => { n++; } });
@@ -115,10 +120,10 @@ describe("with kafkajs", () => {
     await broker.close();
 
     const again = await startBroker({ dataDir: dir, port });
-    cleanup.push(() => again.close());
+    cleanup.push(brokerCleanup(again));
     const producer2 = await connected(kafka.producer());
     await producer2.send({ topic: "log", messages: Array.from({ length: 50 }, (_, i) => ({ value: `${100 + i}` })) });
-    consumer = await connected(kafka.consumer({ groupId: "g" }));
+    consumer = await connected(kafka.consumer({ groupId: "g", maxWaitTimeInMs: 500 }));
     await consumer.subscribe({ topic: "log", fromBeginning: true });
     const second: number[] = [];
     await consumer.run({ eachMessage: async ({ message }) => { second.push(Number(message.value!.toString())); } });
