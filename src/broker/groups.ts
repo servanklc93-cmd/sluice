@@ -29,6 +29,8 @@ export interface JoinResult {
 
 interface Member {
   id: string;
+  clientId: string;
+  clientHost: string;
   instanceId: string | null;
   sessionTimeoutMs: number;
   rebalanceTimeoutMs: number;
@@ -50,6 +52,7 @@ export interface JoinRequest {
   protocols: Protocol[];
   requireKnownMemberId: boolean; // JoinGroup v4+
   clientId: string;
+  clientHost: string;
 }
 
 export interface GroupOptions {
@@ -102,7 +105,7 @@ export class Group {
       const existing = this.members.get(memberId);
       const changed = !existing || !sameProtocols(existing.protocols, req.protocols);
       const m: Member = existing ?? {
-        id: memberId, instanceId: req.groupInstanceId, sessionTimeoutMs: 0, rebalanceTimeoutMs: 0,
+        id: memberId, clientId: req.clientId, clientHost: req.clientHost, instanceId: req.groupInstanceId, sessionTimeoutMs: 0, rebalanceTimeoutMs: 0,
         protocolType: req.protocolType, protocols: [], awaitingJoin: null, awaitingSync: null,
         assignment: Buffer.alloc(0), timer: null,
       };
@@ -189,6 +192,25 @@ export class Group {
     if (this.state === "PreparingRebalance") return ERR.REBALANCE_IN_PROGRESS;
     this.touch(m);
     return ERR.NONE;
+  }
+
+  describe() {
+    return {
+      errorCode: 0,
+      groupId: this.id,
+      groupState: this.state === "Empty" && this.members.size === 0 ? "Empty" : this.state,
+      protocolType: this.protocolType ?? "",
+      protocolData: this.state === "Stable" ? this.protocolName ?? "" : "",
+      members: [...this.members.values()].map((m) => ({
+        memberId: m.id,
+        groupInstanceId: m.instanceId,
+        clientId: m.clientId,
+        clientHost: m.clientHost,
+        memberMetadata: this.state === "Stable" ? m.protocols.find((p) => p.name === this.protocolName)?.metadata ?? Buffer.alloc(0) : Buffer.alloc(0),
+        memberAssignment: this.state === "Stable" ? m.assignment : Buffer.alloc(0),
+      })),
+      authorizedOperations: -2147483648,
+    };
   }
 
   shutdown(): void {

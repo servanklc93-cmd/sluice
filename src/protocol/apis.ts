@@ -287,6 +287,40 @@ const SyncGroup: Api = {
   ],
 };
 
+const DescribeGroups: Api = {
+  key: 15, name: "DescribeGroups", min: 0, max: 5, flexible: 5,
+  request: [f("groups", "string[]"), f("includeAuthorizedOperations", "bool", "3+")],
+  response: [
+    throttle("1+"),
+    f("groups", [
+      f("errorCode", "int16"),
+      f("groupId", "string"),
+      f("groupState", "string"),
+      f("protocolType", "string"),
+      f("protocolData", "string"),
+      f("members", [
+        f("memberId", "string"),
+        f("groupInstanceId", "string", "4+", "4+"),
+        f("clientId", "string"),
+        f("clientHost", "string"),
+        f("memberMetadata", "bytes"),
+        f("memberAssignment", "bytes"),
+      ]),
+      f("authorizedOperations", "int32", "3+"),
+    ]),
+  ],
+};
+
+const ListGroups: Api = {
+  key: 16, name: "ListGroups", min: 0, max: 4, flexible: 3,
+  request: [f("statesFilter", "string[]", "4+")],
+  response: [
+    throttle("1+"),
+    f("errorCode", "int16"),
+    f("groups", [f("groupId", "string"), f("protocolType", "string"), f("groupState", "string", "4+")]),
+  ],
+};
+
 const ApiVersions: Api = {
   key: 18, name: "ApiVersions", min: 0, max: 3, flexible: 3,
   request: [f("clientSoftwareName", "string", "3+"), f("clientSoftwareVersion", "string", "3+")],
@@ -348,7 +382,7 @@ const InitProducerId: Api = {
 
 export const APIS: Api[] = [
   Produce, Fetch, ListOffsets, Metadata, OffsetCommit, OffsetFetch, FindCoordinator,
-  JoinGroup, Heartbeat, LeaveGroup, SyncGroup, ApiVersions, CreateTopics, DeleteTopics, InitProducerId,
+  JoinGroup, Heartbeat, LeaveGroup, SyncGroup, DescribeGroups, ListGroups, ApiVersions, CreateTopics, DeleteTopics, InitProducerId,
 ];
 export const API_BY_KEY = new Map(APIS.map((a) => [a.key, a]));
 export const KEY = Object.fromEntries(APIS.map((a) => [a.name, a.key])) as Record<string, number>;

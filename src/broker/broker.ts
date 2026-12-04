@@ -133,6 +133,18 @@ export class Broker {
       [KEY.LeaveGroup]: (b, v) => this.leaveGroup(b, v),
       [KEY.OffsetCommit]: (b, v) => this.offsetCommit(b, v),
       [KEY.OffsetFetch]: (b) => this.offsetFetch(b),
+      [KEY.DescribeGroups]: (b) => ({
+        throttleTimeMs: 0,
+        groups: (b.groups as string[]).map((id) => this.groups.get(id, false)?.describe()
+          ?? { errorCode: ERR.NONE, groupId: id, groupState: "Dead", protocolType: "", protocolData: "", members: [], authorizedOperations: NO_AUTH_OPS }),
+      }),
+      [KEY.ListGroups]: (b, v) => ({
+        throttleTimeMs: 0,
+        errorCode: ERR.NONE,
+        groups: [...this.groups.groups.values()]
+          .map((g) => ({ groupId: g.id, protocolType: g.protocolType ?? "", groupState: g.describe().groupState }))
+          .filter((g) => v < 4 || b.statesFilter.length === 0 || b.statesFilter.includes(g.groupState)),
+      }),
     };
   }
 
@@ -564,6 +576,7 @@ export class Broker {
       protocols: b.protocols,
       requireKnownMemberId: v >= 4,
       clientId: conn.clientId,
+      clientHost: `/${conn.socket.remoteAddress ?? ""}`,
     });
     return { throttleTimeMs: 0, ...r };
   }
