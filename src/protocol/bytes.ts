@@ -126,12 +126,12 @@ export class Writer {
     return at;
   }
 
-  int8(v: number): this { this.buf.writeInt8(v, this.room(1)); return this; }
-  int16(v: number): this { this.buf.writeInt16BE(v, this.room(2)); return this; }
-  int32(v: number): this { this.buf.writeInt32BE(v, this.room(4)); return this; }
-  uint32(v: number): this { this.buf.writeUInt32BE(v >>> 0, this.room(4)); return this; }
-  int64(v: number | bigint): this { this.buf.writeBigInt64BE(BigInt(v), this.room(8)); return this; }
-  float64(v: number): this { this.buf.writeDoubleBE(v, this.room(8)); return this; }
+  int8(v: number): this { const at = this.room(1); this.buf.writeInt8(v, at); return this; }
+  int16(v: number): this { const at = this.room(2); this.buf.writeInt16BE(v, at); return this; }
+  int32(v: number): this { const at = this.room(4); this.buf.writeInt32BE(v, at); return this; }
+  uint32(v: number): this { const at = this.room(4); this.buf.writeUInt32BE(v >>> 0, at); return this; }
+  int64(v: number | bigint): this { const at = this.room(8); this.buf.writeBigInt64BE(BigInt(v), at); return this; }
+  float64(v: number): this { const at = this.room(8); this.buf.writeDoubleBE(v, at); return this; }
   bool(v: boolean): this { return this.int8(v ? 1 : 0); }
 
   raw(b: Uint8Array): this {
@@ -142,10 +142,12 @@ export class Writer {
 
   uvarint(v: number): this {
     while (v >= 0x80) {
-      this.buf[this.room(1)] = (v % 0x80) | 0x80;
+      const at = this.room(1);
+      this.buf[at] = (v % 0x80) | 0x80;
       v = Math.floor(v / 0x80);
     }
-    this.buf[this.room(1)] = v;
+    const end = this.room(1);
+    this.buf[end] = v;
     return this;
   }
   varint(v: number): this { return this.uvarint(v >= 0 ? v * 2 : -v * 2 - 1); }
@@ -153,10 +155,12 @@ export class Writer {
     let u = (BigInt(v) << 1n) ^ (BigInt(v) >> 63n);
     u &= 0xffffffffffffffffn;
     while (u >= 0x80n) {
-      this.buf[this.room(1)] = Number(u & 0x7fn) | 0x80;
+      const at = this.room(1);
+      this.buf[at] = Number(u & 0x7fn) | 0x80;
       u >>= 7n;
     }
-    this.buf[this.room(1)] = Number(u);
+    const end = this.room(1);
+    this.buf[end] = Number(u);
     return this;
   }
 
