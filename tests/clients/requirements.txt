@@ -1,0 +1,2 @@
+confluent-kafka==2.16.2
+kafka-python==3.0.13

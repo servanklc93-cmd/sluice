@@ -10,7 +10,8 @@
     "build": "tsc -p tsconfig.build.json",
     "prepare": "tsc -p tsconfig.build.json",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:clients": "npm run build && python3 tests/clients/check_clients.py"
   },
   "engines": {
     "node": ">=20"
