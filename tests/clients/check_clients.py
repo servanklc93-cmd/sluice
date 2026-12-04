@@ -136,7 +136,13 @@ def rdkafka_produce_consume(bootstrap):
     for t in threads:
         t.start()
     deadline = time.time() + 60
-    while len(seen) < n and time.time() < deadline:
+    # count distinct messages: after a rebalance a member re-reads from the
+    # last commit, and those repeats mustn't end the wait early
+    def distinct():
+        with lock:
+            return len({i for _, _, i in seen})
+
+    while distinct() < n and time.time() < deadline:
         time.sleep(0.1)
     stop.set()
     for t in threads:
